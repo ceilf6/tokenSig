@@ -447,6 +447,14 @@ export function renderStudioHtml({ mode = 'feishu', initialState = null } = {}) 
         </div>
 
         <div class="form-row">
+          <div class="form-label">数字单位</div>
+          <div class="mode-switch" style="margin-top:0">
+            <button id="unit-en" type="button" class="mini-pill" onclick="setUnit('en')">K / M / B</button>
+            <button id="unit-zh" type="button" class="mini-pill" onclick="setUnit('zh')">万 / 亿</button>
+          </div>
+        </div>
+
+        <div class="form-row">
           <div class="form-label">图标过滤</div>
           <div class="input-wrap">
             <input id="filterInput" class="text-input" type="text" placeholder="搜索图标（如：奥特曼 / 666 / 牛 / 啤酒）" oninput="renderIcons()" />
@@ -514,17 +522,28 @@ export function renderStudioHtml({ mode = 'feishu', initialState = null } = {}) 
         ? DATA.initial.config.iconKey
         : DATA.defaultIconKey,
       template: (DATA.initial && DATA.initial.config && DATA.initial.config.template) || DATA.defaultTemplate,
+      unit: (DATA.initial && DATA.initial.config && DATA.initial.config.unit) || 'en',
       redirectUrl: (DATA.initial && DATA.initial.config && DATA.initial.config.redirectUrl !== undefined)
         ? DATA.initial.config.redirectUrl
         : DATA.defaultGuideUrl,
       cmdMode: 'init',
-      sampleVars: (DATA.initial && DATA.initial.vars) || {
-        today: '26.4M',
-        week: '39.2M',
-        month: '39.2M',
-        all: '39.2M',
-        tools: 'Codex 23.3M / Antigravity 16M',
-        updated: new Date().toTimeString().slice(0, 5),
+      varsByUnit: (DATA.initial && DATA.initial.varsByUnit) || {
+        en: {
+          today: '26.4M',
+          week: '89.5M',
+          month: '177M',
+          all: '177M',
+          tools: 'Claude Code 89.5M / Codex 44.6M',
+          updated: new Date().toTimeString().slice(0, 5),
+        },
+        zh: {
+          today: '2640万',
+          week: '8950万',
+          month: '1.77亿',
+          all: '1.77亿',
+          tools: 'Claude Code 8950万 / Codex 4460万',
+          updated: new Date().toTimeString().slice(0, 5),
+        },
       },
       boundSlotId: (DATA.initial && DATA.initial.config && DATA.initial.config.slotId) || '',
       nickname: (DATA.initial && DATA.initial.config && DATA.initial.config.nickname) || '',
@@ -544,7 +563,7 @@ export function renderStudioHtml({ mode = 'feishu', initialState = null } = {}) 
     }
 
     function formatPreview(tpl) {
-      const v = state.sampleVars;
+      const v = state.varsByUnit[state.unit] || state.varsByUnit.en;
       const map = {
         today: v.today, today_tokens: v.today,
         week: v.week, week_tokens: v.week,
@@ -644,11 +663,17 @@ export function renderStudioHtml({ mode = 'feishu', initialState = null } = {}) 
 
     function buildCliCommand() {
       const iconFlag = state.iconKey ? ' --icon ' + shellQuote(state.iconKey) : ' --icon ""';
+      const unitFlag = state.unit === 'zh' ? ' --unit zh' : '';
       const urlFlag = state.redirectUrl ? ' --url ' + shellQuote(state.redirectUrl) : '';
       if (state.cmdMode === 'set') {
-        return 'cd ~/tokensig && node ./bin/tokensig.mjs set ' + shellQuote(state.template) + iconFlag + urlFlag;
+        return 'cd ~/tokensig && node ./bin/tokensig.mjs set ' + shellQuote(state.template) + iconFlag + unitFlag + urlFlag;
       }
-      return 'git clone ' + DATA.repoUrl + ' ~/tokensig && cd ~/tokensig && node ./bin/tokensig.mjs init --template ' + shellQuote(state.template) + iconFlag + urlFlag;
+      return 'git clone ' + DATA.repoUrl + ' ~/tokensig && cd ~/tokensig && node ./bin/tokensig.mjs init --template ' + shellQuote(state.template) + iconFlag + unitFlag + urlFlag;
+    }
+
+    function setUnit(u) {
+      state.unit = u === 'zh' ? 'zh' : 'en';
+      updatePreview();
     }
 
     async function copyText(text, btnEl, okLabel) {
@@ -712,6 +737,7 @@ export function renderStudioHtml({ mode = 'feishu', initialState = null } = {}) 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           template: state.template,
+          unit: state.unit,
           iconKey: state.iconKey,
           redirectUrl: state.redirectUrl,
         }),
@@ -732,6 +758,11 @@ export function renderStudioHtml({ mode = 'feishu', initialState = null } = {}) 
     }
 
     function updatePreview() {
+      const enBtn = document.getElementById('unit-en');
+      const zhBtn = document.getElementById('unit-zh');
+      if (enBtn) enBtn.classList.toggle('active', state.unit !== 'zh');
+      if (zhBtn) zhBtn.classList.toggle('active', state.unit === 'zh');
+
       document.getElementById('previewNickname').textContent = state.nickname || '飞书用户';
       const iconSlot = document.getElementById('previewIconSlot');
       iconSlot.innerHTML = state.iconKey

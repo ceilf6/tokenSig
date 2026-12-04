@@ -69,9 +69,10 @@ node ./bin/tokensig.mjs init --template "tokens: {all} · 今日 {today}" --url 
 ## 常用命令
 
 ```bash
-node ./bin/tokensig.mjs                              # 打开浏览器可视化配置台
-node ./bin/tokensig.mjs stats                        # 查看本机各 AI 工具消耗明细（支持 --json）
-node ./bin/tokensig.mjs set "tokens: {all}"          # 一行修改签名文案并立即同步
+node ./bin/tokensig.mjs                              # 打开浏览器可视化配置台（支持 K/M/B 与 万/亿 单位切换）
+node ./bin/tokensig.mjs stats [--unit zh]            # 查看本机各 AI 工具消耗明细（支持 --json）
+node ./bin/tokensig.mjs set "tokens: {all}"          # 一行修改签名文案并立即同步（可加 --unit zh）
+node ./bin/tokensig.mjs unit zh                      # 切换数字单位为中文 万/亿（如 1.77亿）；en 切回 K/M/B
 node ./bin/tokensig.mjs icon                         # 打开可视化面板更换动图图标
 node ./bin/tokensig.mjs link                         # 重新复制当前飞书签名链接
 node ./bin/tokensig.mjs sync                         # 手动触发一次统计与同步（支持 --dry-run / --force）

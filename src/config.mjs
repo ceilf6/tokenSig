@@ -24,6 +24,7 @@ export function defaultConfig() {
     webhookUrl: '',
     webhookHeaders: {},
     template: DEFAULT_TEMPLATE,
+    unit: 'en',
     prefix: '',
     suffix: '',
     iconKey: DEFAULT_ICON_KEY,

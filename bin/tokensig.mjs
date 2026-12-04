@@ -13,7 +13,7 @@ import {
   getConfigPath,
   TEMPLATE_PRESETS,
 } from '../src/constants.mjs';
-import { buildSignatureUrl, formatTokens, renderSignatureText } from '../src/format.mjs';
+import { buildSignatureUrl, formatTokens, normalizeUnit, renderSignatureText } from '../src/format.mjs';
 import {
   mergeMultiDeviceSummary,
   resolveSlotsForDevice,
@@ -68,10 +68,12 @@ function printHelp() {
 常用命令:
   ui                        启动浏览器可视化签名操作框（默认命令）
   init [--template T]       一键绑定微信槽位、同步数据、开启每 5 分钟后台刷新并复制签名链接
-       [--icon K] [--url U]
-  set "<文案>" [--icon K]   修改签名文案/图标/跳转链接并立即生效
+       [--icon K] [--url U] [--unit en|zh]
+  set "<文案>" [--icon K]   修改签名文案/图标/单位/跳转链接并立即生效
+       [--unit en|zh]
+  unit <en|zh>              切换数字单位（en: K/M/B，zh: 万/亿）并立即同步
   icon [<iconKey>]          不带参数时打开可视化操作框挑动图；带参数时直接更换图标
-  stats [--json]            查看本机各 AI 工具的 Token 消耗明细
+  stats [--json] [--unit U] 查看本机各 AI 工具的 Token 消耗明细
   sync [--dry-run] [--force]立即执行一次统计与同步（后台定时任务自动调用）
   stop                      停止并移除每 5 分钟后台自动刷新
   link                      打印当前可直接粘贴到飞书签名的链接
@@ -142,6 +144,7 @@ function buildStatsKey(summary, config) {
     summary.totals.month.total,
     summary.totals.all.total,
     config.template,
+    normalizeUnit(config.unit),
     config.prefix,
     config.suffix,
   ].join('|');
@@ -159,46 +162,47 @@ async function cmdUi(flags) {
 
 async function cmdStats(flags) {
   const config = loadConfig();
+  const unit = normalizeUnit(typeof flags.unit === 'string' ? flags.unit : config.unit);
   const summary = await aggregateUsage(config, { useCache: !flags['no-cache'] });
-  const preview = renderSignatureText(summary, config);
+  const preview = renderSignatureText(summary, { ...config, unit });
 
   if (flags.json) {
-    console.log(JSON.stringify({ ...summary, signaturePreview: preview }, null, 2));
+    console.log(JSON.stringify({ ...summary, unit, signaturePreview: preview }, null, 2));
     return;
   }
 
-  console.log(`\n📊 tokenSig 本地全局统计 (${summary.todayKey})`);
+  console.log(`\n📊 tokenSig 本地全局统计 (${summary.todayKey} · 单位: ${unit === 'zh' ? '万/亿' : 'K/M/B'})`);
   console.log(`   已扫描文件: ${summary.filesScanned}（本次新解析: ${summary.filesParsed}）\n`);
 
   const rows = [
     ['维度', '总计', 'Input', 'Cache', 'Output'],
     [
       '今日',
-      formatTokens(summary.totals.today.total),
-      formatTokens(summary.totals.today.input),
-      formatTokens(summary.totals.today.cache),
-      formatTokens(summary.totals.today.output),
+      formatTokens(summary.totals.today.total, unit),
+      formatTokens(summary.totals.today.input, unit),
+      formatTokens(summary.totals.today.cache, unit),
+      formatTokens(summary.totals.today.output, unit),
     ],
     [
       '近 7 天',
-      formatTokens(summary.totals.week.total),
-      formatTokens(summary.totals.week.input),
-      formatTokens(summary.totals.week.cache),
-      formatTokens(summary.totals.week.output),
+      formatTokens(summary.totals.week.total, unit),
+      formatTokens(summary.totals.week.input, unit),
+      formatTokens(summary.totals.week.cache, unit),
+      formatTokens(summary.totals.week.output, unit),
     ],
     [
       '本月',
-      formatTokens(summary.totals.month.total),
-      formatTokens(summary.totals.month.input),
-      formatTokens(summary.totals.month.cache),
-      formatTokens(summary.totals.month.output),
+      formatTokens(summary.totals.month.total, unit),
+      formatTokens(summary.totals.month.input, unit),
+      formatTokens(summary.totals.month.cache, unit),
+      formatTokens(summary.totals.month.output, unit),
     ],
     [
       '累计',
-      formatTokens(summary.totals.all.total),
-      formatTokens(summary.totals.all.input),
-      formatTokens(summary.totals.all.cache),
-      formatTokens(summary.totals.all.output),
+      formatTokens(summary.totals.all.total, unit),
+      formatTokens(summary.totals.all.input, unit),
+      formatTokens(summary.totals.all.cache, unit),
+      formatTokens(summary.totals.all.output, unit),
     ],
   ];
 
@@ -217,7 +221,7 @@ async function cmdStats(flags) {
   console.log('  ' + '-'.repeat(54));
   for (const tool of Object.values(summary.byTool)) {
     console.log(
-      `  ${padRight(tool.label, 14)} ${padLeft(tool.files, 6)} ${padLeft(formatTokens(tool.today.total), 10)} ${padLeft(formatTokens(tool.month.total), 10)} ${padLeft(formatTokens(tool.all.total), 10)}`,
+      `  ${padRight(tool.label, 14)} ${padLeft(tool.files, 6)} ${padLeft(formatTokens(tool.today.total, unit), 10)} ${padLeft(formatTokens(tool.month.total, unit), 10)} ${padLeft(formatTokens(tool.all.total, unit), 10)}`,
     );
   }
 
@@ -404,6 +408,9 @@ async function cmdInit(flags) {
   if (typeof flags.url === 'string') {
     config.redirectUrl = flags.url.trim();
   }
+  if (typeof flags.unit === 'string') {
+    config.unit = normalizeUnit(flags.unit);
+  }
 
   const summary = await aggregateUsage(config);
   console.log(
@@ -462,6 +469,9 @@ async function cmdSet(rest, flags) {
   if (tplArg) {
     config.template = tplArg;
   }
+  if (typeof flags.unit === 'string') {
+    config.unit = normalizeUnit(flags.unit);
+  }
   if (typeof flags.icon === 'string') {
     config.iconKey = flags.icon.trim();
     linkChanged = true;
@@ -477,6 +487,18 @@ async function cmdSet(rest, flags) {
     console.log('ℹ️ 图标或跳转链接已变更，请将新生成的签名链接重新粘贴到飞书个性签名：');
     printAndCopyLink(config);
   }
+}
+
+async function cmdUnit(rest, flags) {
+  const raw = rest[0];
+  if (!raw) {
+    const config = loadConfig();
+    const cur = normalizeUnit(config.unit);
+    console.log(`当前数字单位: ${cur} (${cur === 'zh' ? '万/亿' : 'K/M/B'})`);
+    console.log('切换用法: node ./bin/tokensig.mjs unit zh   # 或 en');
+    return;
+  }
+  await cmdSet([], { ...flags, unit: raw });
 }
 
 async function cmdIcon(rest, flags) {
@@ -515,7 +537,9 @@ async function cmdDoctor() {
   console.log(`  微信凭据:     ${maskSecret(config.credential)}`);
   console.log(`  展示槽位:     ${config.slotId || '(未绑定)'}`);
   console.log(`  多设备合并:   ${config.multiDevice !== false ? `已开启 (本机ID: ${config.deviceId || '待生成'} / 本机槽: ${config.deviceSlotId || '待分配'})` : '已关闭'}`);
+  const unit = normalizeUnit(config.unit);
   console.log(`  当前模板:     ${config.template}`);
+  console.log(`  数字单位:     ${unit === 'zh' ? 'zh (万/亿)' : 'en (K/M/B)'}`);
   console.log(`  当前图标:     ${config.iconKey || '(默认链接图标)'}`);
   console.log(`  点击跳转:     ${config.redirectUrl || '(无)'}`);
   console.log(`  后台自动刷新: ${sched.installed ? (sched.loaded ? '运行中 (每 5 分钟)' : '已安装未加载') : '未开启'}`);
@@ -523,7 +547,7 @@ async function cmdDoctor() {
 
   console.log('\n  已检测本机 AI 工具:');
   for (const tool of Object.values(summary.byTool)) {
-    const status = tool.files > 0 ? `✅ ${tool.files} 文件 / 累计 ${formatTokens(tool.all.total)}` : '⚪ 无本地记录';
+    const status = tool.files > 0 ? `✅ ${tool.files} 文件 / 累计 ${formatTokens(tool.all.total, unit)}` : '⚪ 无本地记录';
     console.log(`    - ${padRight(tool.label, 12)} ${status}`);
   }
 
@@ -534,11 +558,11 @@ async function cmdDoctor() {
         displaySlotId: config.slotId,
         selfDeviceId: config.deviceId,
       });
-      console.log(`\n  多设备汇总（共 ${merged.multiDeviceCount} 台设备，总累计 ${formatTokens(merged.totals.all.total)}）:`);
+      console.log(`\n  多设备汇总（共 ${merged.multiDeviceCount} 台设备，总累计 ${formatTokens(merged.totals.all.total, unit)}）:`);
       for (const dev of merged.devices) {
         const tag = dev.isSelf ? '本机' : '远端';
         console.log(
-          `    - ${padRight(dev.id, 18)} [${tag}] 今日 ${formatTokens(dev.today)} · 本月 ${formatTokens(dev.month)} · 累计 ${formatTokens(dev.all)}`,
+          `    - ${padRight(dev.id, 18)} [${tag}] 今日 ${formatTokens(dev.today, unit)} · 本月 ${formatTokens(dev.month, unit)} · 累计 ${formatTokens(dev.all, unit)}`,
         );
       }
     } catch (err) {
@@ -565,6 +589,9 @@ async function main() {
       break;
     case 'set':
       await cmdSet(rest, flags);
+      break;
+    case 'unit':
+      await cmdUnit(rest, flags);
       break;
     case 'icon':
       await cmdIcon(rest, flags);

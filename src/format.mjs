@@ -1,7 +1,26 @@
 import { DEFAULT_GUIDE_URL, DEFAULT_SLOT_API_BASE, DEFAULT_TEMPLATE, SLOT_MAX_CHARS } from './constants.mjs';
 
-export function formatTokens(count) {
+export function normalizeUnit(unit) {
+  const u = String(unit || '').trim().toLowerCase();
+  if (['zh', 'cn', 'zh-cn', 'yi', 'wan', '亿', '万', '中文'].includes(u)) {
+    return 'zh';
+  }
+  return 'en';
+}
+
+export function formatTokens(count, unit = 'en') {
   const n = Math.max(0, Number(count) || 0);
+  if (normalizeUnit(unit) === 'zh') {
+    if (n >= 100_000_000) {
+      const decimals = n >= 10_000_000_000 ? 1 : 2;
+      return `${trimTrailingZero((n / 100_000_000).toFixed(decimals))}亿`;
+    }
+    if (n >= 10_000) {
+      const decimals = n >= 1_000_000 ? 0 : 1;
+      return `${trimTrailingZero((n / 10_000).toFixed(decimals))}万`;
+    }
+    return String(Math.round(n));
+  }
   if (n >= 1_000_000_000) {
     return `${trimTrailingZero((n / 1_000_000_000).toFixed(2))}B`;
   }
@@ -37,6 +56,7 @@ export function formatLocalTimeHHMM(date = new Date()) {
 
 export function renderSignatureText(summary, options = {}) {
   const template = options.template || DEFAULT_TEMPLATE;
+  const unit = normalizeUnit(options.unit);
   const prefix = options.prefix || '';
   const suffix = options.suffix || '';
   const now = options.now instanceof Date ? options.now : new Date();
@@ -44,12 +64,12 @@ export function renderSignatureText(summary, options = {}) {
   const toolParts = Object.entries(summary.byTool || {})
     .filter(([, bucket]) => bucket.all.total > 0)
     .sort((a, b) => b[1].all.total - a[1].all.total)
-    .map(([name, bucket]) => `${name.replace(/ CLI$/, '')} ${formatTokens(bucket.all.total)}`);
+    .map(([name, bucket]) => `${name.replace(/ CLI$/, '')} ${formatTokens(bucket.all.total, unit)}`);
 
-  const todayVal = formatTokens(summary.totals.today.total);
-  const weekVal = formatTokens(summary.totals.week.total);
-  const monthVal = formatTokens(summary.totals.month.total);
-  const allVal = formatTokens(summary.totals.all.total);
+  const todayVal = formatTokens(summary.totals.today.total, unit);
+  const weekVal = formatTokens(summary.totals.week.total, unit);
+  const monthVal = formatTokens(summary.totals.month.total, unit);
+  const allVal = formatTokens(summary.totals.all.total, unit);
 
   const vars = {
     today: todayVal,
@@ -62,12 +82,12 @@ export function renderSignatureText(summary, options = {}) {
     all_tokens: allVal,
     total: allVal,
     total_tokens: allVal,
-    today_in: formatTokens(summary.totals.today.input),
-    today_out: formatTokens(summary.totals.today.output),
-    today_cache: formatTokens(summary.totals.today.cache),
-    all_in: formatTokens(summary.totals.all.input),
-    all_out: formatTokens(summary.totals.all.output),
-    all_cache: formatTokens(summary.totals.all.cache),
+    today_in: formatTokens(summary.totals.today.input, unit),
+    today_out: formatTokens(summary.totals.today.output, unit),
+    today_cache: formatTokens(summary.totals.today.cache, unit),
+    all_in: formatTokens(summary.totals.all.input, unit),
+    all_out: formatTokens(summary.totals.all.output, unit),
+    all_cache: formatTokens(summary.totals.all.cache, unit),
     tools: toolParts.join(' / ') || '0',
     updated: formatLocalTimeHHMM(now),
   };

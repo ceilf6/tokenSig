@@ -2,7 +2,7 @@ import http from 'node:http';
 import { aggregateUsage } from './aggregator.mjs';
 import { loadConfig, loadState, saveConfig, saveState } from './config.mjs';
 import { DEFAULT_SYNC_INTERVAL_SECONDS, DEFAULT_UI_PORT } from './constants.mjs';
-import { buildSignatureUrl, formatTokens, renderSignatureText } from './format.mjs';
+import { buildSignatureUrl, formatTokens, normalizeUnit, renderSignatureText } from './format.mjs';
 import { resolveSlotsForDevice, syncWithMultiDeviceSlots } from './multi-device.mjs';
 import { installSchedule } from './scheduler.mjs';
 import { checkWechatLoginStatus, getSlotInfo, requestWechatQrCode, updateSlot } from './slot-client.mjs';
@@ -42,37 +42,45 @@ export async function startStudioServer({ cliScriptPath, port = DEFAULT_UI_PORT 
       if (req.method === 'GET' && urlObj.pathname === '/') {
         const config = loadConfig();
         const summary = await aggregateUsage(config);
+        const curUnit = normalizeUnit(config.unit);
         const byTool = {};
         for (const [k, t] of Object.entries(summary.byTool)) {
           byTool[k] = {
             label: t.label,
-            todayFmt: formatTokens(t.today.total),
-            monthFmt: formatTokens(t.month.total),
-            allFmt: formatTokens(t.all.total),
+            todayFmt: formatTokens(t.today.total, curUnit),
+            monthFmt: formatTokens(t.month.total, curUnit),
+            allFmt: formatTokens(t.all.total, curUnit),
           };
         }
-        const toolParts = Object.entries(summary.byTool)
-          .filter(([, b]) => b.all.total > 0)
-          .sort((a, b) => b[1].all.total - a[1].all.total)
-          .map(([name, b]) => `${name.replace(/ CLI$/, '')} ${formatTokens(b.all.total)}`);
+        const buildVarsForUnit = (u) => {
+          const toolParts = Object.entries(summary.byTool)
+            .filter(([, b]) => b.all.total > 0)
+            .sort((a, b) => b[1].all.total - a[1].all.total)
+            .map(([name, b]) => `${name.replace(/ CLI$/, '')} ${formatTokens(b.all.total, u)}`);
+          return {
+            today: formatTokens(summary.totals.today.total, u),
+            week: formatTokens(summary.totals.week.total, u),
+            month: formatTokens(summary.totals.month.total, u),
+            all: formatTokens(summary.totals.all.total, u),
+            tools: toolParts.join(' / ') || '0',
+            updated: new Date().toTimeString().slice(0, 5),
+          };
+        };
 
         const html = renderStudioHtml({
           mode: 'local',
           initialState: {
             config: {
               template: config.template,
+              unit: curUnit,
               iconKey: config.iconKey,
               redirectUrl: config.redirectUrl,
               slotId: config.slotId,
               nickname: config.nickname,
             },
-            vars: {
-              today: formatTokens(summary.totals.today.total),
-              week: formatTokens(summary.totals.week.total),
-              month: formatTokens(summary.totals.month.total),
-              all: formatTokens(summary.totals.all.total),
-              tools: toolParts.join(' / ') || '0',
-              updated: new Date().toTimeString().slice(0, 5),
+            varsByUnit: {
+              en: buildVarsForUnit('en'),
+              zh: buildVarsForUnit('zh'),
             },
             byTool,
           },
@@ -120,6 +128,9 @@ export async function startStudioServer({ cliScriptPath, port = DEFAULT_UI_PORT 
         const config = loadConfig();
         if (typeof body.template === 'string' && body.template.trim()) {
           config.template = body.template.trim();
+        }
+        if (typeof body.unit === 'string') {
+          config.unit = normalizeUnit(body.unit);
         }
         if (typeof body.iconKey === 'string') {
           config.iconKey = body.iconKey.trim();
