@@ -1,0 +1,39 @@
+{
+  "name": "tokensig",
+  "version": "1.0.0",
+  "description": "Local AI coding token aggregator with real-time Feishu (Lark) dynamic signature sync & visual studio",
+  "type": "module",
+  "bin": {
+    "tokensig": "./bin/tokensig.mjs",
+    "tokenSig": "./bin/tokensig.mjs"
+  },
+  "scripts": {
+    "start": "node ./bin/tokensig.mjs ui",
+    "ui": "node ./bin/tokensig.mjs ui",
+    "stats": "node ./bin/tokensig.mjs stats",
+    "sync": "node ./bin/tokensig.mjs sync",
+    "test": "node --test test/*.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ceilf6/tokenSig.git"
+  },
+  "homepage": "https://github.com/ceilf6/tokenSig#readme",
+  "keywords": [
+    "feishu",
+    "lark",
+    "signature",
+    "tokens",
+    "ai-coding",
+    "claude-code",
+    "codex",
+    "antigravity",
+    "gemini-cli",
+    "opencode",
+    "cline"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "license": "MIT"
+}
