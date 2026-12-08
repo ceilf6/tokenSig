@@ -26,7 +26,8 @@ export const claudeCodeCollector = {
     return walkFiles(roots, (_, name) => name.endsWith('.jsonl'), 6);
   },
 
-  async parseFile(filePath) {
+  async parseFile(filePath, options = {}) {
+    const timeZone = options.timeZone || null;
     const buckets = {};
     // Streaming JSONL may emit multiple chunks for one assistant message; deduplicate by message/request id.
     const byMsgId = new Map();
@@ -56,7 +57,9 @@ export const claudeCodeCollector = {
       if (total <= 0) continue;
 
       const ts = record.timestamp || record.createdAt || record?.message?.created_at;
-      const dateKey = ts ? toLocalDateKey(ts) : toLocalDateKey(fs.statSync(filePath).mtimeMs);
+      const dateKey = ts
+        ? toLocalDateKey(ts, timeZone)
+        : toLocalDateKey(fs.statSync(filePath).mtimeMs, timeZone);
       if (!dateKey) continue;
 
       const dedupKey = record?.message?.id || record?.requestId || null;

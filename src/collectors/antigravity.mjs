@@ -21,7 +21,8 @@ export const antigravityCollector = {
     return walkFiles(roots, (_, name) => name.endsWith('.db'), 3);
   },
 
-  async parseFile(filePath) {
+  async parseFile(filePath, options = {}) {
+    const timeZone = options.timeZone || null;
     const buckets = {};
     let rows;
     try {
@@ -34,7 +35,7 @@ export const antigravityCollector = {
       return buckets;
     }
 
-    const fallbackDateKey = toLocalDateKey(fs.statSync(filePath).mtimeMs);
+    const fallbackDateKey = toLocalDateKey(fs.statSync(filePath).mtimeMs, timeZone);
     const seenResponseIds = new Set();
 
     for (const row of rows) {
@@ -64,7 +65,7 @@ export const antigravityCollector = {
         const tsFields = decodeProtobuf(tsBuf);
         const seconds = getVarintField(tsFields, 1);
         if (seconds > 1_000_000_000) {
-          dateKey = toLocalDateKey(seconds * 1000) || fallbackDateKey;
+          dateKey = toLocalDateKey(seconds * 1000, timeZone) || fallbackDateKey;
         }
       }
 

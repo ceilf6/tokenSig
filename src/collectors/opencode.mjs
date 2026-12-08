@@ -16,7 +16,8 @@ export const opencodeCollector = {
     return walkFiles(roots, (_, name) => name.endsWith('.json'), 5);
   },
 
-  async parseFile(filePath) {
+  async parseFile(filePath, options = {}) {
+    const timeZone = options.timeZone || null;
     const buckets = {};
     let msg;
     try {
@@ -36,7 +37,7 @@ export const opencodeCollector = {
     if (total <= 0) return buckets;
 
     const ts = msg?.time?.created || msg?.time?.completed || fs.statSync(filePath).mtimeMs;
-    const dateKey = toLocalDateKey(ts);
+    const dateKey = toLocalDateKey(ts, timeZone);
     addToBucket(buckets, dateKey, { input, output, cache, total });
     return buckets;
   },

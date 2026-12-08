@@ -19,14 +19,22 @@ function emptyWindow() {
   };
 }
 
-function buildDateRangeContext(now) {
-  const todayKey = toLocalDateKey(now);
+function buildDateRangeContext(now, timeZone = null) {
+  const todayKey = toLocalDateKey(now, timeZone);
   const monthPrefix = todayKey.slice(0, 7); // YYYY-MM
 
+  // Step backward from UTC noon of todayKey so calendar days never drift across DST boundaries.
+  const [y, m, d] = todayKey.split('-').map(Number);
+  const baseUtcMs = Date.UTC(y, m - 1, d, 12, 0, 0);
   const weekKeys = new Set();
   for (let i = 0; i < 7; i++) {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-    weekKeys.add(toLocalDateKey(d));
+    const dayDate = new Date(baseUtcMs - i * 86_400_000);
+    const key = [
+      dayDate.getUTCFullYear(),
+      String(dayDate.getUTCMonth() + 1).padStart(2, '0'),
+      String(dayDate.getUTCDate()).padStart(2, '0'),
+    ].join('-');
+    weekKeys.add(key);
   }
 
   return { todayKey, monthPrefix, weekKeys };
@@ -49,10 +57,17 @@ function accumulateDailyBuckets(windowObj, dailyBuckets, ctx) {
 
 export async function aggregateUsage(config, options = {}) {
   const now = options.now instanceof Date ? options.now : new Date();
+  const timeZone =
+    options.timeZone !== undefined
+      ? options.timeZone
+      : config?.provider === 'server'
+        ? 'Asia/Shanghai'
+        : null;
+  const tzTag = timeZone || 'local';
   const useCache = options.useCache !== false;
   const collectors = options.collectors || getCollectors(config);
   const cache = useCache ? new FileStatsCache(options.cachePath) : null;
-  const ctx = buildDateRangeContext(now);
+  const ctx = buildDateRangeContext(now, timeZone);
 
   const totals = emptyWindow();
   const byTool = {};
@@ -76,7 +91,7 @@ export async function aggregateUsage(config, options = {}) {
 
     for (const filePath of files) {
       filesScanned += 1;
-      const cacheKey = `${collector.id}:${filePath}`;
+      const cacheKey = `${tzTag}:${collector.id}:${filePath}`;
       activeKeys.add(cacheKey);
 
       let fingerprint;
@@ -90,7 +105,7 @@ export async function aggregateUsage(config, options = {}) {
       if (!dailyBuckets) {
         filesParsed += 1;
         try {
-          dailyBuckets = await collector.parseFile(filePath);
+          dailyBuckets = await collector.parseFile(filePath, { timeZone });
         } catch {
           dailyBuckets = {};
         }
@@ -118,9 +133,19 @@ export async function aggregateUsage(config, options = {}) {
     cache.save();
   }
 
+  const recentDays = {};
+  for (const dateKey of ctx.weekKeys) {
+    const total = Math.round(byDate[dateKey]?.total || 0);
+    if (total > 0) {
+      recentDays[dateKey] = total;
+    }
+  }
+
   return {
     generatedAt: now.toISOString(),
+    timeZone: tzTag,
     todayKey: ctx.todayKey,
+    recentDays,
     filesScanned,
     filesParsed,
     totals,

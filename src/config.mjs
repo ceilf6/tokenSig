@@ -14,6 +14,11 @@ export function defaultConfig() {
   return {
     provider: 'garyyang',
     apiBase: DEFAULT_SLOT_API_BASE,
+    serverUrl: '',
+    writeToken: '',
+    publicId: '',
+    signatureUrl: '',
+    deviceName: '',
     credential: '',
     slotId: '',
     slotIds: [],

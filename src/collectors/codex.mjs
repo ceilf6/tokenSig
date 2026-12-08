@@ -17,7 +17,8 @@ export const codexCollector = {
     return walkFiles(roots, (_, name) => name.endsWith('.jsonl'), 6);
   },
 
-  async parseFile(filePath) {
+  async parseFile(filePath, options = {}) {
+    const timeZone = options.timeZone || null;
     const buckets = {};
     let prevTotal = {
       input: 0,
@@ -72,8 +73,8 @@ export const codexCollector = {
       const total = uncachedInput + cache + dOutput;
 
       const dateKey = record.timestamp
-        ? toLocalDateKey(record.timestamp)
-        : toLocalDateKey(fs.statSync(filePath).mtimeMs);
+        ? toLocalDateKey(record.timestamp, timeZone)
+        : toLocalDateKey(fs.statSync(filePath).mtimeMs, timeZone);
       addToBucket(buckets, dateKey, {
         input: uncachedInput,
         output: dOutput,

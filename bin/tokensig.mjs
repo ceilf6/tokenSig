@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { aggregateUsage } from '../src/aggregator.mjs';
@@ -20,6 +21,14 @@ import {
   syncWithMultiDeviceSlots,
 } from '../src/multi-device.mjs';
 import { getScheduleStatus, installSchedule, uninstallSchedule } from '../src/scheduler.mjs';
+import {
+  buildServerReportPayload,
+  buildServerStatsKey,
+  ensureServerDeviceId,
+  normalizeServerUrl,
+  reportToServer,
+  SERVER_DAY_TZ,
+} from '../src/server-client.mjs';
 import {
   checkWechatLoginStatus,
   getSlotInfo,
@@ -67,8 +76,8 @@ function printHelp() {
 
 常用命令:
   ui                        启动浏览器可视化签名操作框（默认命令）
-  init [--template T]       一键绑定微信槽位、同步数据、开启每 5 分钟后台刷新并复制签名链接
-       [--icon K] [--url U] [--unit en|zh]
+  init [--server URL]       连接自建服务端（或默认绑定微信槽位）、开启每 5 分钟后台刷新并复制签名链接
+       [--template T] [--icon K] [--url U] [--unit en|zh] [--device-name N]
   set "<文案>" [--icon K]   修改签名文案/图标/单位/跳转链接并立即生效
        [--unit en|zh]
   unit <en|zh>              切换数字单位（en: K/M/B，zh: 万/亿）并立即同步
@@ -228,9 +237,124 @@ async function cmdStats(flags) {
   console.log(`\n✨ 当前签名文案预览 (${[...preview].length}/200 字):\n   ${preview}\n`);
 }
 
+function promptHiddenSecret(promptText) {
+  return new Promise((resolve, reject) => {
+    if (!process.stdin.isTTY) {
+      let buf = '';
+      process.stdin.setEncoding('utf8');
+      process.stdin.on('data', (chunk) => {
+        buf += chunk;
+      });
+      process.stdin.on('end', () => resolve(buf.trim()));
+      process.stdin.on('error', reject);
+      return;
+    }
+
+    process.stdout.write(promptText);
+    const stdin = process.stdin;
+    const wasRaw = stdin.isRaw;
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.setEncoding('utf8');
+
+    let value = '';
+    const cleanup = () => {
+      stdin.setRawMode(Boolean(wasRaw));
+      stdin.pause();
+      stdin.removeListener('data', onData);
+    };
+    const onData = (ch) => {
+      if (ch === '\r' || ch === '\n') {
+        cleanup();
+        process.stdout.write('\n');
+        resolve(value.trim());
+        return;
+      }
+      if (ch === '\u0003') {
+        cleanup();
+        process.stdout.write('\n');
+        reject(new Error('已取消输入'));
+        return;
+      }
+      if (ch === '\u007f' || ch === '\b') {
+        value = value.slice(0, -1);
+        return;
+      }
+      value += ch;
+    };
+    stdin.on('data', onData);
+  });
+}
+
 async function cmdSync(flags) {
   const config = loadConfig();
   const state = loadState();
+
+  if (config.provider === 'server') {
+    if (!config.serverUrl || !config.writeToken) {
+      throw new Error('自建服务端模式尚未初始化，请先运行 `node ./bin/tokensig.mjs init --server <URL>`。');
+    }
+    const summary = await aggregateUsage(config, {
+      useCache: !flags['no-cache'],
+      timeZone: SERVER_DAY_TZ,
+    });
+    const deviceId = ensureServerDeviceId(config);
+    if (config.deviceId !== deviceId) {
+      config.deviceId = deviceId;
+      saveConfig(config);
+    }
+    const payload = buildServerReportPayload(summary, config);
+    const serverStatsKey = buildServerStatsKey(payload);
+
+    if (flags['dry-run']) {
+      console.log(`[dry-run][server] ${config.serverUrl} payload:`, JSON.stringify(payload));
+      return;
+    }
+
+    if (!flags.force && state.lastServerKey === serverStatsKey && config.signatureUrl) {
+      console.log(`[skip] 数据未变化，跳过上报: ${state.lastValue || config.signatureUrl}`);
+      return;
+    }
+
+    try {
+      const res = await reportToServer(config.serverUrl, config.writeToken, payload);
+      let cfgDirty = false;
+      if (res.signatureUrl && config.signatureUrl !== res.signatureUrl) {
+        config.signatureUrl = res.signatureUrl;
+        cfgDirty = true;
+      }
+      if (res.publicId && config.publicId !== res.publicId) {
+        config.publicId = res.publicId;
+        cfgDirty = true;
+      }
+      if (cfgDirty) {
+        saveConfig(config);
+      }
+
+      saveState({
+        ...state,
+        lastValue: res.previewText || '',
+        lastServerKey: serverStatsKey,
+        lastSyncedAt: new Date().toISOString(),
+        lastError: null,
+      });
+
+      const ignoredHint = res.ignored ? '（服务端已有更新快照，已忽略旧版本）' : '';
+      const devInfo = res.deviceCount > 1 ? `（共 ${res.deviceCount} 台设备）` : '';
+      console.log(`[ok] 已上报至自建服务${devInfo}${ignoredHint}: ${res.previewText}`);
+      return;
+    } catch (err) {
+      saveState({ ...state, lastError: `${new Date().toISOString()} ${err.message}` });
+      if (err.status === 429) {
+        const waitSec = err.retryAfter || 60;
+        console.error(`⚠️ 触发服务端限流（429），请在 ${waitSec} 秒后重试（后台任务将在下次周期自动重跑）。`);
+        process.exitCode = 1;
+        return;
+      }
+      throw err;
+    }
+  }
+
   const summary = await aggregateUsage(config, { useCache: !flags['no-cache'] });
   const text = renderSignatureText(summary, config);
 
@@ -376,24 +500,83 @@ async function ensureWechatLogin(config, rl, { openQr = true } = {}) {
 }
 
 function printAndCopyLink(config) {
-  const res = buildSignatureUrl({
-    slotId: config.slotId,
-    apiBase: config.apiBase,
-    iconKey: config.iconKey,
-    redirectUrl: config.redirectUrl,
-  });
-  const copied = copyToClipboardBestEffort(res.directUrl);
+  let directUrl;
+  if (config.provider === 'server') {
+    if (!config.signatureUrl) {
+      throw new Error('自建服务端模式尚未获取签名短链，请先运行 `node ./bin/tokensig.mjs sync --force`。');
+    }
+    directUrl = config.signatureUrl;
+  } else {
+    const res = buildSignatureUrl({
+      slotId: config.slotId,
+      apiBase: config.apiBase,
+      iconKey: config.iconKey,
+      redirectUrl: config.redirectUrl,
+    });
+    directUrl = res.directUrl;
+  }
+  const copied = copyToClipboardBestEffort(directUrl);
   console.log(
     copied
       ? '\n📋 飞书签名链接已自动复制到剪贴板！直接粘贴到「飞书 → 头像 → 个性签名」保存（约 10 秒生效）：\n'
       : '\n📋 请复制以下链接粘贴到「飞书 → 头像 → 个性签名」保存（约 10 秒生效）：\n',
   );
-  console.log(res.directUrl);
+  console.log(directUrl);
   console.log('');
+}
+
+async function cmdInitServer(config, flags) {
+  const serverUrl = normalizeServerUrl(flags.server);
+  let writeToken = String(process.env.TOKENSIG_WRITE_TOKEN || '').trim();
+  if (!writeToken) {
+    writeToken = await promptHiddenSecret('请粘贴站点签发的 writeToken（输入已隐藏，回车确认）: ');
+  }
+  if (!writeToken) {
+    throw new Error('writeToken 不能为空。请先在网页端开通并复制 writeToken，或通过环境变量 TOKENSIG_WRITE_TOKEN 传入。');
+  }
+
+  config.provider = 'server';
+  config.serverUrl = serverUrl;
+  config.writeToken = writeToken;
+  config.deviceId = ensureServerDeviceId(config);
+  if (typeof flags['device-name'] === 'string' && flags['device-name'].trim()) {
+    config.deviceName = flags['device-name'].trim().slice(0, 80);
+  } else if (!config.deviceName) {
+    config.deviceName = os.hostname() || config.deviceId;
+  }
+
+  const summary = await aggregateUsage(config, { timeZone: SERVER_DAY_TZ });
+  console.log(
+    `\n🚀 tokenSig 本机扫描完成 (${SERVER_DAY_TZ})：今日 ${formatTokens(summary.totals.today.total)} · 本月 ${formatTokens(summary.totals.month.total)} · 累计 ${formatTokens(summary.totals.all.total)}`,
+  );
+
+  saveConfig(config);
+  await cmdSync({ force: true });
+
+  if (!flags['no-schedule']) {
+    const sched = installSchedule({
+      cliScriptPath: CLI_SCRIPT_PATH,
+      intervalSeconds: config.intervalSeconds || DEFAULT_SYNC_INTERVAL_SECONDS,
+    });
+    if (sched.manualCommand) {
+      console.log(`\n⏱️ Windows 请运行以下命令开启每 5 分钟自动刷新：\n  ${sched.manualCommand}`);
+    } else {
+      console.log('⏱️ 已开启后台每 5 分钟自动刷新！');
+    }
+  }
+
+  const freshConfig = loadConfig();
+  printAndCopyLink(freshConfig);
+  console.log(`💡 签名文案、图标、单位与点击跳转请前往网页在线编辑：${serverUrl}/tokensig\n`);
 }
 
 async function cmdInit(flags) {
   const config = loadConfig();
+  if (typeof flags.server === 'string' && flags.server.trim()) {
+    await cmdInitServer(config, flags);
+    return;
+  }
+  config.provider = 'garyyang';
   const hasPresetFlags =
     typeof flags.template === 'string' ||
     typeof flags.icon === 'string' ||
@@ -463,6 +646,11 @@ async function cmdInit(flags) {
 
 async function cmdSet(rest, flags) {
   const config = loadConfig();
+  if (config.provider === 'server') {
+    const pageUrl = config.serverUrl ? `${normalizeServerUrl(config.serverUrl)}/tokensig` : '/tokensig';
+    console.log(`ℹ️ 当前为自建服务端模式，签名文案、图标、单位与跳转链接由服务端托管，请前往网页编辑：${pageUrl}`);
+    return;
+  }
   const tplArg = rest.join(' ').trim() || (typeof flags.template === 'string' ? flags.template.trim() : '');
   let linkChanged = false;
 
@@ -520,6 +708,13 @@ async function cmdStop() {
 
 async function cmdLink() {
   const config = loadConfig();
+  if (config.provider === 'server') {
+    if (!config.signatureUrl) {
+      throw new Error('自建服务端模式尚未获取签名短链，请先运行 `node ./bin/tokensig.mjs init --server <URL>`。');
+    }
+    printAndCopyLink(config);
+    return;
+  }
   if (!config.slotId) {
     throw new Error('尚未绑定槽位，请先运行 `node ./bin/tokensig.mjs init` 或 `node ./bin/tokensig.mjs ui`。');
   }
@@ -534,9 +729,17 @@ async function cmdDoctor() {
 
   console.log('\n🩺 tokenSig 状态自检\n');
   console.log(`  配置文件:     ${getConfigPath()} (${fs.existsSync(getConfigPath()) ? '已配置' : '未初始化'})`);
-  console.log(`  微信凭据:     ${maskSecret(config.credential)}`);
-  console.log(`  展示槽位:     ${config.slotId || '(未绑定)'}`);
-  console.log(`  多设备合并:   ${config.multiDevice !== false ? `已开启 (本机ID: ${config.deviceId || '待生成'} / 本机槽: ${config.deviceSlotId || '待分配'})` : '已关闭'}`);
+  console.log(`  服务源模式:   ${config.provider || 'garyyang'}`);
+  if (config.provider === 'server') {
+    console.log(`  服务端地址:   ${config.serverUrl || '(未配置)'}`);
+    console.log(`  上报密钥:     ${maskSecret(config.writeToken)}`);
+    console.log(`  签名短链:     ${config.signatureUrl || '(待首次上报生成)'}`);
+    console.log(`  本机标识:     ${config.deviceId || '(待生成)'} (${config.deviceName || os.hostname()})`);
+  } else {
+    console.log(`  微信凭据:     ${maskSecret(config.credential)}`);
+    console.log(`  展示槽位:     ${config.slotId || '(未绑定)'}`);
+    console.log(`  多设备合并:   ${config.multiDevice !== false ? `已开启 (本机ID: ${config.deviceId || '待生成'} / 本机槽: ${config.deviceSlotId || '待分配'})` : '已关闭'}`);
+  }
   const unit = normalizeUnit(config.unit);
   console.log(`  当前模板:     ${config.template}`);
   console.log(`  数字单位:     ${unit === 'zh' ? 'zh (万/亿)' : 'en (K/M/B)'}`);
@@ -551,7 +754,7 @@ async function cmdDoctor() {
     console.log(`    - ${padRight(tool.label, 12)} ${status}`);
   }
 
-  if (config.credential && config.multiDevice !== false) {
+  if (config.provider !== 'server' && config.credential && config.multiDevice !== false) {
     try {
       const info = await getSlotInfo(config.apiBase, config.credential);
       const merged = mergeMultiDeviceSummary(summary, info.slots || [], {

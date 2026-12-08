@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { getCachePath } from './constants.mjs';
 import { ensureConfigDir } from './config.mjs';
 
-const CACHE_VERSION = 1;
+const CACHE_VERSION = 2;
 
 export class FileStatsCache {
   constructor(cachePath = getCachePath()) {

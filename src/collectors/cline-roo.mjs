@@ -50,7 +50,8 @@ export const clineRooCollector = {
     return walkFiles(roots, (_, name) => name === 'ui_messages.json', 4);
   },
 
-  async parseFile(filePath) {
+  async parseFile(filePath, options = {}) {
+    const timeZone = options.timeZone || null;
     const buckets = {};
     let messages;
     try {
@@ -60,7 +61,7 @@ export const clineRooCollector = {
     }
 
     if (!Array.isArray(messages)) return buckets;
-    const fallbackDateKey = toLocalDateKey(fs.statSync(filePath).mtimeMs);
+    const fallbackDateKey = toLocalDateKey(fs.statSync(filePath).mtimeMs, timeZone);
 
     for (const msg of messages) {
       if (msg?.say !== 'api_req_started' || typeof msg?.text !== 'string') continue;
@@ -77,7 +78,7 @@ export const clineRooCollector = {
       const total = input + output + cache;
       if (total <= 0) continue;
 
-      const dateKey = msg.ts ? toLocalDateKey(msg.ts) : fallbackDateKey;
+      const dateKey = msg.ts ? toLocalDateKey(msg.ts, timeZone) : fallbackDateKey;
       addToBucket(buckets, dateKey, { input, output, cache, total });
     }
 

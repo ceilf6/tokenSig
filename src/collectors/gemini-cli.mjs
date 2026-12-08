@@ -21,7 +21,8 @@ export const geminiCliCollector = {
     );
   },
 
-  async parseFile(filePath) {
+  async parseFile(filePath, options = {}) {
+    const timeZone = options.timeZone || null;
     const buckets = {};
     let session;
     try {
@@ -33,6 +34,7 @@ export const geminiCliCollector = {
     const messages = Array.isArray(session?.messages) ? session.messages : [];
     const fallbackDateKey = toLocalDateKey(
       session?.startTime || session?.lastUpdated || fs.statSync(filePath).mtimeMs,
+      timeZone,
     );
 
     for (const msg of messages) {
@@ -53,7 +55,7 @@ export const geminiCliCollector = {
 
       if (total <= 0) continue;
 
-      const dateKey = msg.timestamp ? toLocalDateKey(msg.timestamp) : fallbackDateKey;
+      const dateKey = msg.timestamp ? toLocalDateKey(msg.timestamp, timeZone) : fallbackDateKey;
       addToBucket(buckets, dateKey, {
         input: uncachedInput,
         output,

@@ -5,6 +5,7 @@ import { DEFAULT_SYNC_INTERVAL_SECONDS, DEFAULT_UI_PORT } from './constants.mjs'
 import { buildSignatureUrl, formatTokens, normalizeUnit, renderSignatureText } from './format.mjs';
 import { resolveSlotsForDevice, syncWithMultiDeviceSlots } from './multi-device.mjs';
 import { installSchedule } from './scheduler.mjs';
+import { normalizeServerUrl } from './server-client.mjs';
 import { checkWechatLoginStatus, getSlotInfo, requestWechatQrCode, updateSlot } from './slot-client.mjs';
 import { renderStudioHtml } from './studio-html.mjs';
 
@@ -71,6 +72,9 @@ export async function startStudioServer({ cliScriptPath, port = DEFAULT_UI_PORT 
           mode: 'local',
           initialState: {
             config: {
+              provider: config.provider || 'garyyang',
+              serverUrl: config.serverUrl || '',
+              signatureUrl: config.signatureUrl || '',
               template: config.template,
               unit: curUnit,
               iconKey: config.iconKey,
@@ -126,6 +130,25 @@ export async function startStudioServer({ cliScriptPath, port = DEFAULT_UI_PORT 
       if (req.method === 'POST' && urlObj.pathname === '/api/apply') {
         const body = await readBodyJson(req);
         const config = loadConfig();
+
+        if (config.provider === 'server') {
+          let configPageUrl = '/tokensig';
+          try {
+            if (config.serverUrl) {
+              configPageUrl = `${normalizeServerUrl(config.serverUrl)}/tokensig`;
+            }
+          } catch {
+            // Keep relative fallback if serverUrl is unset or malformed.
+          }
+          sendJson(res, 400, {
+            ok: false,
+            error: `当前已切换至自建服务端模式，请前往网页配置页修改签名样式与跳转链接：${configPageUrl}`,
+            configPageUrl,
+            signatureUrl: config.signatureUrl || '',
+          });
+          return;
+        }
+
         if (typeof body.template === 'string' && body.template.trim()) {
           config.template = body.template.trim();
         }

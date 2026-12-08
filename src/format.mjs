@@ -39,9 +39,37 @@ function trimTrailingZero(str) {
   return str.replace(/\.0+$/, '').replace(/(\.\d*[1-9])0+$/, '$1');
 }
 
-export function toLocalDateKey(input) {
+const dateFormatterCache = new Map();
+
+function getDateKeyFormatter(timeZone) {
+  let fmt = dateFormatterCache.get(timeZone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    dateFormatterCache.set(timeZone, fmt);
+  }
+  return fmt;
+}
+
+export function toLocalDateKey(input, timeZone = null) {
   const date = input instanceof Date ? input : new Date(input);
   if (Number.isNaN(date.getTime())) return null;
+  if (timeZone) {
+    const parts = getDateKeyFormatter(timeZone).formatToParts(date);
+    let year = '';
+    let month = '';
+    let day = '';
+    for (const part of parts) {
+      if (part.type === 'year') year = part.value;
+      else if (part.type === 'month') month = part.value;
+      else if (part.type === 'day') day = part.value;
+    }
+    return year && month && day ? `${year}-${month}-${day}` : null;
+  }
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
