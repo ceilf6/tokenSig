@@ -181,4 +181,20 @@ test('syncWithMultiDeviceSlots handles 429 on second write and alternates on nex
   assert.equal(slots[0].value, 'tokens: 130M');
   assert.ok(slots[1].value.startsWith('ts1:'));
   assert.equal(res2.nextStatePatch.deviceSlotDirty, false);
+
+  // Third tick later with identical token counts must NOT rewrite device slot just because timestamp changed.
+  const calls3 = [];
+  const res3 = await syncWithMultiDeviceSlots({
+    config: { slotId: 'slot_0', deviceSlotId: 'slot_1', deviceId: 'work-mac-1111', template: 'tokens: {all}' },
+    state: res2.nextStatePatch,
+    localSummary: local2,
+    slots,
+    renderText: renderSignatureText,
+    now: new Date(Date.now() + 600_000),
+    updateSlotFn: async (slotId, val) => {
+      calls3.push({ slotId, val });
+    },
+  });
+  assert.deepEqual(res3.written, []);
+  assert.equal(calls3.length, 0);
 });

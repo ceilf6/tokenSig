@@ -214,9 +214,20 @@ export async function syncWithMultiDeviceSlots({
   const remoteDevice = deviceSlotId
     ? (slots.find((s) => s.id === deviceSlotId)?.value || '')
     : '';
+  const remoteParsed = parseDevicePayload(remoteDevice);
+  const localParsed = parseDevicePayload(devicePayload);
+  const deviceDataSame =
+    Boolean(remoteParsed && localParsed) &&
+    remoteParsed.id === localParsed.id &&
+    remoteParsed.d === localParsed.d &&
+    remoteParsed.m === localParsed.m &&
+    remoteParsed.t === localParsed.t &&
+    remoteParsed.w === localParsed.w &&
+    remoteParsed.mo === localParsed.mo &&
+    remoteParsed.a === localParsed.a;
 
   const needDisplay = force || remoteDisplay !== displayText;
-  const needDevice = Boolean(deviceSlotId) && (force || remoteDevice !== devicePayload);
+  const needDevice = Boolean(deviceSlotId) && (force || !deviceDataSame);
 
   const actions = [];
   if (needDisplay && needDevice) {
