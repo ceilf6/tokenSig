@@ -5,9 +5,10 @@ export const APP_NAME = 'tokensig';
 export const LAUNCHD_LABEL = 'com.tokensig.sync';
 
 export const DEFAULT_REPO_URL = 'https://github.com/ceilf6/tokenSig.git';
+export const DEFAULT_SERVER_URL = 'https://www.wangjinghong.com';
 export const DEFAULT_SLOT_API_BASE = 'https://l.garyyang.work';
 export const DEFAULT_GUIDE_URL =
-  process.env.TOKENSIG_GUIDE_URL || 'https://github.com/ceilf6/tokenSig';
+  process.env.TOKENSIG_GUIDE_URL || 'https://www.wangjinghong.com/tokensig';
 export const DEFAULT_ICON_KEY = 'img_v3_02e1_cf42a888-b257-4f5a-9ad7-22317623e75g';
 export const DEFAULT_SYNC_INTERVAL_SECONDS = 300;
 export const DEFAULT_UI_PORT = 19820;

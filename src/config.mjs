@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import {
   DEFAULT_GUIDE_URL,
   DEFAULT_ICON_KEY,
+  DEFAULT_SERVER_URL,
   DEFAULT_SLOT_API_BASE,
   DEFAULT_SYNC_INTERVAL_SECONDS,
   DEFAULT_TEMPLATE,
@@ -12,9 +13,9 @@ import {
 
 export function defaultConfig() {
   return {
-    provider: 'garyyang',
+    provider: 'server',
     apiBase: DEFAULT_SLOT_API_BASE,
-    serverUrl: '',
+    serverUrl: DEFAULT_SERVER_URL,
     writeToken: '',
     publicId: '',
     signatureUrl: '',
@@ -61,9 +62,21 @@ export function loadConfig() {
   }
   try {
     const raw = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    const inferredProvider =
+      raw.provider ||
+      (raw.writeToken || raw.serverUrl
+        ? 'server'
+        : raw.slotId || raw.credential
+          ? 'garyyang'
+          : base.provider);
     return {
       ...base,
       ...raw,
+      provider: inferredProvider,
+      serverUrl:
+        inferredProvider === 'server'
+          ? raw.serverUrl || base.serverUrl
+          : raw.serverUrl || '',
       tools: { ...base.tools, ...(raw.tools || {}) },
       extraPaths: { ...base.extraPaths, ...(raw.extraPaths || {}) },
       webhookHeaders: { ...base.webhookHeaders, ...(raw.webhookHeaders || {}) },

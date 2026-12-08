@@ -9,6 +9,7 @@ import { ALL_COLLECTORS } from '../src/collectors/index.mjs';
 import { loadConfig, loadState, maskSecret, saveConfig, saveState } from '../src/config.mjs';
 import {
   DEFAULT_GUIDE_URL,
+  DEFAULT_SERVER_URL,
   DEFAULT_SYNC_INTERVAL_SECONDS,
   DEFAULT_UI_PORT,
   getConfigPath,
@@ -75,18 +76,14 @@ function printHelp() {
   node ./bin/tokensig.mjs [command] [options]
 
 常用命令:
-  ui                        启动浏览器可视化签名操作框（默认命令）
-  init [--server URL]       连接自建服务端（或默认绑定微信槽位）、开启每 5 分钟后台刷新并复制签名链接
-       [--template T] [--icon K] [--url U] [--unit en|zh] [--device-name N]
-  set "<文案>" [--icon K]   修改签名文案/图标/单位/跳转链接并立即生效
-       [--unit en|zh]
-  unit <en|zh>              切换数字单位（en: K/M/B，zh: 万/亿）并立即同步
-  icon [<iconKey>]          不带参数时打开可视化操作框挑动图；带参数时直接更换图标
+  init [--server URL]       连接云端服务（默认 https://www.wangjinghong.com）、开启每 5 分钟后台刷新并复制飞书签名短链
+       [--device-name N]    自定义本机设备展示名（兼容模式可传 --garyyang 使用旧版微信槽位）
   stats [--json] [--unit U] 查看本机各 AI 工具的 Token 消耗明细
   sync [--dry-run] [--force]立即执行一次统计与同步（后台定时任务自动调用）
+  link                      打印并复制当前可直接粘贴到飞书签名的短链
   stop                      停止并移除每 5 分钟后台自动刷新
-  link                      打印当前可直接粘贴到飞书签名的链接
-  doctor                    自检配置、本机日志、远端槽位与后台任务状态
+  doctor                    自检配置、本机日志、远端服务与后台任务状态
+  ui                        启动本地统计与配置面板（云端模式可直接在 https://www.wangjinghong.com/tokensig 在线挑动图与改文案）
 
 已支持自动统计:
   ${ALL_COLLECTORS.map((c) => c.label).join(' / ')}
@@ -572,8 +569,12 @@ async function cmdInitServer(config, flags) {
 
 async function cmdInit(flags) {
   const config = loadConfig();
-  if (typeof flags.server === 'string' && flags.server.trim()) {
-    await cmdInitServer(config, flags);
+  if (!flags.garyyang) {
+    const targetServer =
+      typeof flags.server === 'string' && flags.server.trim()
+        ? flags.server
+        : config.serverUrl || DEFAULT_SERVER_URL;
+    await cmdInitServer(config, { ...flags, server: targetServer });
     return;
   }
   config.provider = 'garyyang';
@@ -729,7 +730,7 @@ async function cmdDoctor() {
 
   console.log('\n🩺 tokenSig 状态自检\n');
   console.log(`  配置文件:     ${getConfigPath()} (${fs.existsSync(getConfigPath()) ? '已配置' : '未初始化'})`);
-  console.log(`  服务源模式:   ${config.provider || 'garyyang'}`);
+  console.log(`  服务源模式:   ${config.provider || 'server'}`);
   if (config.provider === 'server') {
     console.log(`  服务端地址:   ${config.serverUrl || '(未配置)'}`);
     console.log(`  上报密钥:     ${maskSecret(config.writeToken)}`);

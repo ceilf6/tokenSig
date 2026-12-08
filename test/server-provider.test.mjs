@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { aggregateUsage } from '../src/aggregator.mjs';
 import { codexCollector } from '../src/collectors/codex.mjs';
-import { saveConfig } from '../src/config.mjs';
+import { defaultConfig, loadConfig, saveConfig } from '../src/config.mjs';
 import {
   buildServerReportPayload,
   DEVICE_ID_RE,
@@ -79,6 +79,31 @@ test('switching from local timezone cache to server (Asia/Shanghai) re-buckets u
     assert.equal(shSummary2.filesParsed, 0);
     assert.equal(shSummary2.totals.today.total, 1500);
   } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('defaultConfig uses wangjinghong.com server provider while loadConfig preserves un-migrated legacy slot configs', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tokensig-cfg-'));
+  const prevConfigDir = process.env.TOKENSIG_CONFIG_DIR;
+  process.env.TOKENSIG_CONFIG_DIR = tmpDir;
+  try {
+    const fresh = defaultConfig();
+    assert.equal(fresh.provider, 'server');
+    assert.equal(fresh.serverUrl, 'https://www.wangjinghong.com');
+
+    fs.writeFileSync(
+      path.join(tmpDir, 'config.json'),
+      JSON.stringify({ slotId: 'slot_legacy_1', credential: 'cred_legacy_1' }),
+    );
+    const legacy = loadConfig();
+    assert.equal(legacy.provider, 'garyyang');
+  } finally {
+    if (prevConfigDir === undefined) {
+      delete process.env.TOKENSIG_CONFIG_DIR;
+    } else {
+      process.env.TOKENSIG_CONFIG_DIR = prevConfigDir;
+    }
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

@@ -1,9 +1,9 @@
 # tokenSig
 
-> 把你本机（乃至多台电脑）的全局 AI Coding Token 消耗，实时展示到飞书个性签名里——支持动图表情、自定义文案与浏览器可视化配置台。
+> 把你本机（乃至多台电脑）的全局 AI Coding Token 消耗，实时展示到飞书个性签名里——支持 90+ 飞书动图表情、自定义文案、上海时区多设备自动聚合与企业租户 3 分钟自助接入。
 
 ```text
-⚡ AI Tokens 今日 26.4M · 累计 177M
+⚡ 总计 tokens: 4.98亿 · 今日 1.83亿
 ```
 
 ---
@@ -12,10 +12,11 @@
 
 - **零第三方依赖**：纯 Node.js（>= 18）原生实现，无需 `npm install`，克隆即跑。
 - **开箱支持 6 类主流 AI 编程工具**：自动只读扫描本地会话日志并做增量文件缓存（常规刷新 < 100ms），不重复计入流式分片或缓存项。
-- **浏览器可视化配置台**：内置双栏配置界面，实时预览飞书名片效果、挑选 90+ 热门动图表情、点选模板变量、页面内完成扫码绑定。
-- **多设备自动汇总（最多 4 台）**：复用同一微信账号下的 5 个槽位，无需自建服务器或额外账号；公司电脑 + 个人电脑扫同一个微信即可自动相加（跨天 / 跨月自动忽略离线设备过期日/月计数）。
+- **在线动图与文案配置工坊（`wangjinghong.com/tokensig`）**：免微信扫码，邮箱验证登录即可生成专属签名短链与一次性写入密钥；在线挑选 90+ 分类飞书动图表情、点选模板变量、切换 `K/M/B` 与 `万/亿`、实时预览飞书名片并随时修改点击跳转地址。
+- **多设备自动聚合（最多 20 台）**：公司电脑 + 个人电脑填同一串 `writeToken`，服务端统一按 `Asia/Shanghai` 自然日与自然月去重汇总，离线设备跨天/跨月自动归零不残留旧计数。
+- **任意企业飞书租户 3 分钟自助接入**：提供纯只读、无状态的飞书 `url.preview.get` 回调，在所在企业飞书开放平台建空壳链接预览应用即可生效，无需站主人工介入。
 - **轻量后台定时刷新**：通过 macOS `launchd` / Linux `cron` 每 5 分钟按需唤醒 0.1 秒，平时 **0 常驻进程、0 内存占用**；数据无变化不发请求。
-- **本地隐私优先**：所有日志仅在本地只读解析，不上传任何对话内容、代码片段或文件路径，外发的仅是一行渲染后的统计数字（≤ 200 字）。
+- **本地隐私优先**：所有日志仅在本地只读解析，不上传任何对话内容、代码片段或文件路径，外发的仅是按工具汇总的整数计数。
 
 ---
 
@@ -36,21 +37,13 @@
 
 ## 1 分钟快速上手
 
-### 方式一：可视化配置台（推荐）
+### 第一步：在线开通并挑选动图与文案
 
-```bash
-git clone https://github.com/ceilf6/tokenSig.git
-cd tokenSig
-node ./bin/tokensig.mjs
-```
+打开 **[https://www.wangjinghong.com/tokensig](https://www.wangjinghong.com/tokensig)**：
+1. 使用邮箱验证登录并点击 **「开通 tokenSig 服务」**，复制页面一次性展示的 `writeToken`（`ts_live_...`）；
+2. 在页面在线挑选喜欢的**动图图标**、**签名文案**、**数字单位（`K/M/B` 或 `万/亿`）**与**点击签名后跳转链接**，点击保存。
 
-浏览器会自动打开本地配置台：
-1. 挑选喜欢的**动图小图标**与**签名文案**（右侧实时预览飞书名片效果）；
-2. 页面内用**微信扫一次码**绑定动态槽位（基于飞书自定义链接预览服务 `l.garyyang.work`）；
-3. 点击 **「保存同步并复制飞书签名」**，会自动开启每 5 分钟后台刷新并复制签名链接；
-4. 粘贴到 **飞书左上角头像 → 个性签名** 保存，等约 **10 秒** 即自动生效。
-
-### 方式二：纯终端一键初始化
+### 第二步：本机终端一键初始化并自动同步
 
 ```bash
 git clone https://github.com/ceilf6/tokenSig.git
@@ -58,65 +51,62 @@ cd tokenSig
 node ./bin/tokensig.mjs init
 ```
 
-也可传参一步到位：
+按提示粘贴刚才复制的 `writeToken`（输入隐藏，不落入命令行历史），即可自动完成首次上报、开启后台每 5 分钟自动刷新，并将你的专属飞书签名短链复制到剪贴板。
 
-```bash
-node ./bin/tokensig.mjs init --template "tokens: {all} · 今日 {today}" --url "https://github.com/ceilf6/tokenSig"
-```
+> 多台电脑接入：在新电脑上同样运行 `node ./bin/tokensig.mjs init` 并粘贴同一串 `writeToken` 即可自动合并统计。
+
+### 第三步：粘贴到飞书签名
+
+打开 **飞书左上角头像 → 个性签名** 粘贴短链并保存，约 **10 秒** 即自动渲染为动态图标 + 实时 Token 文案。
 
 ---
 
 ## 常用命令
 
 ```bash
-node ./bin/tokensig.mjs                              # 打开浏览器可视化配置台（支持 K/M/B 与 万/亿 单位切换）
+node ./bin/tokensig.mjs init                         # 初始化并连接默认服务（https://www.wangjinghong.com），开启每 5 分钟刷新
+node ./bin/tokensig.mjs init --device-name "MacStudio" # 指定本机在网页设备列表中的展示名
 node ./bin/tokensig.mjs stats [--unit zh]            # 查看本机各 AI 工具消耗明细（支持 --json）
-node ./bin/tokensig.mjs set "tokens: {all}"          # 一行修改签名文案并立即同步（可加 --unit zh）
-node ./bin/tokensig.mjs unit zh                      # 切换数字单位为中文 万/亿（如 1.77亿）；en 切回 K/M/B
-node ./bin/tokensig.mjs icon                         # 打开可视化面板更换动图图标
-node ./bin/tokensig.mjs link                         # 重新复制当前飞书签名链接
-node ./bin/tokensig.mjs sync                         # 手动触发一次统计与同步（支持 --dry-run / --force）
+node ./bin/tokensig.mjs sync                         # 手动触发一次统计与上报（支持 --dry-run / --force）
+node ./bin/tokensig.mjs link                         # 重新打印并复制当前飞书签名短链
 node ./bin/tokensig.mjs stop                         # 停止并移除每 5 分钟后台自动刷新
-node ./bin/tokensig.mjs doctor                       # 一键自检本机工具、槽位、多设备明细与定时任务状态
+node ./bin/tokensig.mjs doctor                       # 一键自检本机配置、AI 工具日志与后台任务状态
 ```
 
 ---
 
 ## 签名文案模板与变量
 
-```bash
-# 示例
-node ./bin/tokensig.mjs set "🔥 今日已烧 {today} · 累计 {all} ({updated})"
-```
+在 **[wangjinghong.com/tokensig](https://www.wangjinghong.com/tokensig)** 修改文案与动图保存后实时生效，无需重新修改飞书签名短链：
 
 | 占位符 | 含义 | 示例 |
 | --- | --- | --- |
-| `{all}` / `{all_tokens}` | 累计总 Tokens | `177M` |
-| `{today}` / `{today_tokens}` | 今日总 Tokens | `26.4M` |
-| `{week}` / `{week_tokens}` | 近 7 天总 Tokens | `89.5M` |
-| `{month}` / `{month_tokens}` | 本月总 Tokens | `177M` |
-| `{tools}` | 各工具累计分布 | `Claude Code 89.5M / Codex 44.6M / Antigravity 42.5M` |
-| `{updated}` | 最近同步本地时间 | `17:45` |
+| `{all}` / `{all_tokens}` / `{total}` | 累计总 Tokens | `4.98亿` / `498M` |
+| `{today}` / `{today_tokens}` | 今日总 Tokens（上海时区） | `1.83亿` / `183M` |
+| `{week}` / `{week_tokens}` | 近 7 天总 Tokens | `3.12亿` / `312M` |
+| `{month}` / `{month_tokens}` | 本月总 Tokens | `4.98亿` / `498M` |
+| `{tools}` | 各工具累计分布 | `Claude Code 3.2亿 / Codex 1.78亿` |
+| `{updated}` | 预览刷新时间（上海时区） | `19:42` |
 
 ---
 
-## 多设备自动汇总
+## 企业飞书租户 3 分钟自助接入
 
-默认开启多设备汇总，只需在每台电脑上用**同一个微信扫码**即可，无需改飞书签名：
+若所在企业飞书租户尚未配置链接预览应用，任何同学均可在自己企业的飞书开放平台自助创建空壳应用（无需站主人工介入）：
 
-- **槽位 0**：全部设备共享的飞书签名展示槽；
-- **槽位 1~4**：每台设备自动认领一个空闲槽保存带 `ts1:` 前缀的紧凑统计（最多支持 4 台设备，不覆盖其他自定义槽位）；
-- 任意一台设备定时同步时，会自动读取其余设备的槽位求和并刷新槽位 0；若命中 1 分钟写入限流会自动在下次 5 分钟同步中补齐。
-
-运行 `node ./bin/tokensig.mjs doctor` 可随时查看每台设备的贡献明细。
+1. 在企业飞书开放平台创建企业自建应用；
+2. 启用「链接预览」能力，添加 URL 匹配规则：`https://www.wangjinghong.com/api/tokensig/u/*`；
+3. 在「事件与回调 → 回调配置」选择「将回调发送至开发者服务器」，请求地址填 `https://www.wangjinghong.com/api/tokensig/feishu/callback/`（**不开启 Encrypt Key**），并订阅 `url.preview.get`；
+4. 创建版本、设置企业可用范围并发布上线。
 
 ---
 
-## 前提说明 & 常见问题
+## 进阶与兼容说明
 
-- **飞书租户要求**：依赖飞书「自定义链接预览」能力（默认使用公共回调 `https://l.garyyang.work`）。如果粘贴到飞书签名 30 秒后仍是原始长链接，说明所在企业飞书租户尚未为 `l.garyyang.work` 启用自定义链接预览（可参考 [l.garyyang.work/editor](https://l.garyyang.work/editor) 中的租户配置指引，或在配置中切为 `provider: "webhook"` 对接自建回调服务）。
-- **为什么电脑聊天顶栏和个人名片数字偶尔不一致？** 飞书客户端对签名链接预览的「聊天顶栏」与「个人名片」维护独立缓存：点开名片会即时拉取最新值，聊天顶栏最长约 1 天（或重启客户端后）自动刷新。
-- **兼容性**：Node.js >= 22.5 原生使用 `node:sqlite` 读取 Antigravity 数据库；Node.js 18–22 自动降级调用系统自带的 `python3` 只读查询。
+- **自建其他后端地址**：运行 `node ./bin/tokensig.mjs init --server https://your-domain.example.com` 即可指向任意兼容后端。
+- **旧版槽位/Webhook 兼容**：已有旧版配置会自动识别保留；如需显式使用旧版槽位模式可传 `node ./bin/tokensig.mjs init --garyyang`。
+- **为什么电脑聊天顶栏和个人名片数字偶尔不一致？** 飞书客户端对签名链接预览的「聊天顶栏」与「个人名片」维护独立缓存：点开名片会即时拉取最新值，聊天顶栏会按客户端缓存周期或重启后自动刷新。
+- **运行环境兼容性**：Node.js >= 22.5 原生使用 `node:sqlite` 读取 Antigravity 数据库；Node.js 18–22 自动降级调用系统自带 `python3` 只读查询。
 
 ## 测试
 
