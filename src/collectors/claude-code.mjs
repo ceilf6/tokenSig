@@ -10,19 +10,26 @@ export const claudeCodeCollector = {
   label: 'Claude Code',
   includeWal: false,
 
-  discoverFiles(extraRoots = []) {
-    const home = os.homedir();
+  discoverFiles(extraRoots = [], options = {}) {
+    const home = options.homeDir || os.homedir();
     const roots = [];
     if (process.env.CLAUDE_CONFIG_DIR) {
       for (const dir of process.env.CLAUDE_CONFIG_DIR.split(path.delimiter)) {
         if (dir) roots.push(path.join(dir, 'projects'));
       }
     }
-    roots.push(
-      path.join(home, '.claude', 'projects'),
-      path.join(home, '.config', 'claude', 'projects'),
-      ...extraRoots,
-    );
+    roots.push(path.join(home, '.claude', 'projects'));
+    try {
+      for (const entry of fs.readdirSync(home, { withFileTypes: true })) {
+        if (
+          entry.name.startsWith('.claude-') &&
+          (entry.isDirectory() || entry.isSymbolicLink())
+        ) {
+          roots.push(path.join(home, entry.name, 'projects'));
+        }
+      }
+    } catch {}
+    roots.push(path.join(home, '.config', 'claude', 'projects'), ...extraRoots);
     return walkFiles(roots, (_, name) => name.endsWith('.jsonl'), 6);
   },
 

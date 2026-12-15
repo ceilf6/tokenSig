@@ -27,12 +27,34 @@ export function addToBucket(buckets, dateKey, delta) {
   b.total += total;
 }
 
+function canonicalizePath(targetPath) {
+  try {
+    return fs.realpathSync(targetPath);
+  } catch {
+    return path.resolve(targetPath);
+  }
+}
+
 export function walkFiles(roots, predicate, maxDepth = 8) {
   const results = [];
-  const seen = new Set();
+  const seenFiles = new Set();
+  const seenDirs = new Set();
+
+  function recordFile(filePath, fileName) {
+    if (!predicate(filePath, fileName)) return;
+    const realFile = canonicalizePath(filePath);
+    if (!seenFiles.has(realFile)) {
+      seenFiles.add(realFile);
+      results.push(filePath);
+    }
+  }
 
   function walk(dir, depth) {
     if (depth > maxDepth) return;
+    const realDir = canonicalizePath(dir);
+    if (seenDirs.has(realDir)) return;
+    seenDirs.add(realDir);
+
     let entries;
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -43,10 +65,18 @@ export function walkFiles(roots, predicate, maxDepth = 8) {
       const fullPath = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         walk(fullPath, depth + 1);
-      } else if (entry.isFile() && predicate(fullPath, entry.name)) {
-        if (!seen.has(fullPath)) {
-          seen.add(fullPath);
-          results.push(fullPath);
+      } else if (entry.isFile()) {
+        recordFile(fullPath, entry.name);
+      } else if (entry.isSymbolicLink()) {
+        try {
+          const targetStat = fs.statSync(fullPath);
+          if (targetStat.isDirectory()) {
+            walk(fullPath, depth + 1);
+          } else if (targetStat.isFile()) {
+            recordFile(fullPath, entry.name);
+          }
+        } catch {
+          continue;
         }
       }
     }
@@ -58,11 +88,8 @@ export function walkFiles(roots, predicate, maxDepth = 8) {
     if (!fs.existsSync(resolved)) continue;
     try {
       const st = fs.statSync(resolved);
-      if (st.isFile() && predicate(resolved, path.basename(resolved))) {
-        if (!seen.has(resolved)) {
-          seen.add(resolved);
-          results.push(resolved);
-        }
+      if (st.isFile()) {
+        recordFile(resolved, path.basename(resolved));
       } else if (st.isDirectory()) {
         walk(resolved, 0);
       }
