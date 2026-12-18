@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { antigravityCollector } from '../src/collectors/antigravity.mjs';
 import { claudeCodeCollector } from '../src/collectors/claude-code.mjs';
@@ -276,5 +277,122 @@ test('geminiCliCollector, opencodeCollector, and clineRooCollector parse their f
     });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('codexCollector discovers and parses .jsonl.zst rollouts without double counting paired .jsonl', async () => {
+  const dir = makeTempDir();
+  try {
+    const day1Dir = path.join(dir, 'sessions', '2026', '12', '02');
+    const day2Dir = path.join(dir, 'sessions', '2026', '12', '04');
+    fs.mkdirSync(day1Dir, { recursive: true });
+    fs.mkdirSync(day2Dir, { recursive: true });
+
+    const sampleLine = (inputTokens, cachedTokens, outputTokens) =>
+      JSON.stringify({
+        timestamp: '2026-12-02T08:00:00.000Z',
+        type: 'event_msg',
+        payload: {
+          type: 'token_count',
+          info: {
+            total_token_usage: {
+              input_tokens: inputTokens,
+              cached_input_tokens: cachedTokens,
+              cache_write_input_tokens: 0,
+              output_tokens: outputTokens,
+              total_tokens: inputTokens + outputTokens,
+            },
+          },
+        },
+      });
+
+    const zstOnlyPath = path.join(day1Dir, 'rollout-a.jsonl.zst');
+    const zstContent = `${sampleLine(10000, 6000, 500)}\n${sampleLine(25000, 18000, 1200)}\n`;
+    const compressed =
+      typeof zlib.zstdCompressSync === 'function'
+        ? zlib.zstdCompressSync(Buffer.from(zstContent, 'utf8'))
+        : execFileSync('zstd', ['-c'], { input: zstContent });
+    fs.writeFileSync(zstOnlyPath, compressed);
+
+    const pairedPlainPath = path.join(day2Dir, 'rollout-b.jsonl');
+    const pairedZstPath = path.join(day2Dir, 'rollout-b.jsonl.zst');
+    fs.writeFileSync(pairedPlainPath, `${sampleLine(5000, 2000, 100)}\n`);
+    fs.writeFileSync(pairedZstPath, compressed);
+
+    const discovered = codexCollector.discoverFiles([], { codexHome: dir });
+    assert.equal(discovered.length, 2);
+    assert.ok(discovered.includes(zstOnlyPath));
+    assert.ok(discovered.includes(pairedPlainPath));
+    assert.ok(!discovered.includes(pairedZstPath));
+
+    const buckets = await codexCollector.parseFile(zstOnlyPath, { timeZone: 'Asia/Shanghai' });
+    assert.deepEqual(buckets['2026-12-02'], {
+      input: 7000,
+      cache: 18000,
+      output: 1200,
+      total: 26200,
+    });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('codexCollector returns empty buckets on corrupted .jsonl.zst without throwing', async () => {
+  const dir = makeTempDir();
+  try {
+    const brokenZst = path.join(dir, 'corrupted.jsonl.zst');
+    const plainJsonLine = JSON.stringify({
+      timestamp: '2026-12-02T08:00:00.000Z',
+      type: 'event_msg',
+      payload: {
+        type: 'token_count',
+        info: {
+          total_token_usage: {
+            input_tokens: 1000,
+            cached_input_tokens: 0,
+            cache_write_input_tokens: 0,
+            output_tokens: 100,
+          },
+        },
+      },
+    });
+    fs.writeFileSync(brokenZst, Buffer.from(`${plainJsonLine}\n`, 'utf8'));
+    const buckets = await codexCollector.parseFile(brokenZst);
+    assert.deepEqual(buckets, {});
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('claudeCodeCollector discovers ~/.claude-* profile directories and deduplicates overlapping roots', () => {
+  const homeDir = makeTempDir();
+  try {
+    const defaultProj = path.join(homeDir, '.claude', 'projects', 'repo-a');
+    const mtProj = path.join(homeDir, '.claude-mt', 'projects', 'repo-b');
+    fs.mkdirSync(defaultProj, { recursive: true });
+    fs.mkdirSync(mtProj, { recursive: true });
+
+    const fileA = path.join(defaultProj, 'a.jsonl');
+    const fileB = path.join(mtProj, 'b.jsonl');
+    fs.writeFileSync(fileA, '{}\n');
+    fs.writeFileSync(fileB, '{}\n');
+
+    fs.symlinkSync(path.join(homeDir, '.claude-mt'), path.join(homeDir, '.claude-mt-link'));
+
+    const prevEnv = process.env.CLAUDE_CONFIG_DIR;
+    delete process.env.CLAUDE_CONFIG_DIR;
+    try {
+      const files = claudeCodeCollector.discoverFiles(
+        [path.join(homeDir, '.claude-mt', 'projects')],
+        { homeDir },
+      );
+      assert.equal(files.length, 2);
+      const realFiles = files.map((f) => fs.realpathSync(f)).sort();
+      assert.deepEqual(realFiles, [fs.realpathSync(fileA), fs.realpathSync(fileB)].sort());
+    } finally {
+      if (prevEnv !== undefined) process.env.CLAUDE_CONFIG_DIR = prevEnv;
+    }
+  } finally {
+    fs.rmSync(homeDir, { recursive: true, force: true });
   }
 });
